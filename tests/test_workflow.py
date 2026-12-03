@@ -1,110 +1,134 @@
-"""Deterministic end-to-end ADK Runner orchestration tests with mocked LLM/search."""
+"""Deterministic end-to-end LangGraph orchestration tests with mocked LangChain chat model and tools."""
 
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncGenerator
+from collections.abc import Sequence
 from typing import Any
 
 import pytest
-from google.adk.models.base_llm import BaseLlm
-from google.adk.models.llm_request import LlmRequest
-from google.adk.models.llm_response import LlmResponse
-from google.adk.tools import FunctionTool
-from google.genai import types
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.tools import BaseTool, tool
 from pydantic import Field
 
-from src.workflow import format_campaign_result, run_campaign_sync
+from src.agents.common import message_content_to_text
+from src.graph.state import CampaignGraphState
+from src.graph.workflow import (
+    format_campaign_markdown,
+    format_campaign_result,
+    run_campaign_sync,
+)
 
 
-class ScriptedMarketingLlm(BaseLlm):
-    """Deterministic fake BaseLlm that records calls and returns scripted responses."""
+class ScriptedMarketingChatModel(BaseChatModel):
+    """Deterministic fake LangChain BaseChatModel that records calls and returns scripted responses."""
 
-    model: str = "gemini-2.5-flash"
+    model: str = "gemini-3.5-flash-lite"
     responses: dict[str, list[dict[str, Any] | str]] = Field(default_factory=dict)
     call_order: list[str] = Field(default_factory=list)
-    seen_instructions: dict[str, list[str]] = Field(default_factory=dict)
+    seen_prompts: dict[str, list[str]] = Field(default_factory=dict)
     invoke_search_tool: bool = False
     invoke_save_brief_tool: bool = False
 
-    def _detect_stage(self, system_instruction: str) -> str:
-        if "Market Research Agent" in system_instruction:
+    @property
+    def _llm_type(self) -> str:
+        return "scripted-marketing-chat-model"
+
+    def bind_tools(
+        self,
+        tools: Sequence[dict[str, Any] | type | Any | BaseTool],
+        *,
+        tool_choice: str | None = None,
+        **kwargs: Any,
+    ) -> ScriptedMarketingChatModel:
+        del tools, tool_choice, kwargs
+        return self
+
+    @staticmethod
+    def _detect_stage(messages: list[BaseMessage]) -> str:
+        system_text = "\n".join(
+            message_content_to_text(m.content)
+            for m in messages
+            if isinstance(m, SystemMessage)
+        )
+        if "Market Research Agent" in system_text:
             return "research"
-        if "Content Strategist Agent" in system_instruction:
+        if "Content Strategist Agent" in system_text:
             return "strategist"
-        if "Content Generator Agent" in system_instruction:
+        if "Content Generator Agent" in system_text:
             return "generator"
-        if "Quality Review Agent" in system_instruction:
+        if "Quality Review Agent" in system_text:
             return "review"
         return "unknown"
 
     @staticmethod
-    def _instruction_to_text(llm_request: LlmRequest) -> str:
-        if not llm_request.config or not llm_request.config.system_instruction:
-            return ""
-        si = llm_request.config.system_instruction
-        if isinstance(si, str):
-            return si
-        if isinstance(si, types.Content) and si.parts:
-            return "\n".join(p.text or "" for p in si.parts)
-        return str(si)
+    def _full_prompt_text(messages: list[BaseMessage]) -> str:
+        return "\n".join(message_content_to_text(m.content) for m in messages)
 
     @staticmethod
-    def _has_tool_response(llm_request: LlmRequest) -> bool:
-        for content in llm_request.contents or []:
-            for part in content.parts or []:
-                if getattr(part, "function_response", None) is not None:
-                    return True
-        return False
+    def _has_tool_response(messages: list[BaseMessage]) -> bool:
+        return any(isinstance(m, ToolMessage) for m in messages)
 
-    async def generate_content_async(
-        self, llm_request: LlmRequest, stream: bool = False
-    ) -> AsyncGenerator[LlmResponse, None]:
-        del stream
-        instruction_text = self._instruction_to_text(llm_request)
-        stage = self._detect_stage(instruction_text)
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: Any = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        del stop, run_manager, kwargs
+        stage = self._detect_stage(messages)
         self.call_order.append(stage)
-        self.seen_instructions.setdefault(stage, []).append(instruction_text)
+        self.seen_prompts.setdefault(stage, []).append(self._full_prompt_text(messages))
 
-        has_tool_reply = self._has_tool_response(llm_request)
+        has_tool_reply = self._has_tool_response(messages)
 
         if stage == "research" and self.invoke_search_tool and not has_tool_reply:
-            yield LlmResponse(
-                content=types.Content(
-                    role="model",
-                    parts=[
-                        types.Part.from_function_call(
-                            name="mock_search",
-                            args={"query": "whole-grain bakery trends"},
+            return ChatResult(
+                generations=[
+                    ChatGeneration(
+                        message=AIMessage(
+                            content="",
+                            tool_calls=[
+                                {
+                                    "name": "mock_search",
+                                    "args": {"query": "whole-grain bakery trends"},
+                                    "id": "call_search_1",
+                                    "type": "tool_call",
+                                }
+                            ],
                         )
-                    ],
-                )
+                    )
+                ]
             )
-            return
 
         queue = self.responses.get(stage, [])
         payload = queue.pop(0) if len(queue) > 1 else (queue[0] if queue else "{}")
         payload_text = payload if isinstance(payload, str) else json.dumps(payload)
 
         if stage == "strategist" and self.invoke_save_brief_tool and not has_tool_reply:
-            yield LlmResponse(
-                content=types.Content(
-                    role="model",
-                    parts=[
-                        types.Part.from_function_call(
-                            name="save_content_brief_to_state",
-                            args={"brief_json": payload_text},
+            return ChatResult(
+                generations=[
+                    ChatGeneration(
+                        message=AIMessage(
+                            content="",
+                            tool_calls=[
+                                {
+                                    "name": "save_content_brief_to_state",
+                                    "args": {"brief_json": payload_text},
+                                    "id": "call_save_brief_1",
+                                    "type": "tool_call",
+                                }
+                            ],
                         )
-                    ],
-                )
+                    )
+                ]
             )
-            return
 
-        yield LlmResponse(
-            content=types.Content(
-                role="model",
-                parts=[types.Part.from_text(text=payload_text)],
-            )
+        return ChatResult(
+            generations=[ChatGeneration(message=AIMessage(content=payload_text))]
         )
 
 
@@ -179,9 +203,25 @@ def _sample_generated(channels: list[str] | None = None) -> dict[str, Any]:
     }
 
 
+def test_campaign_graph_state_contract():
+    """Verify explicit shared LangGraph state keys are declared in CampaignGraphState."""
+    annotations = CampaignGraphState.__annotations__
+    for key in (
+        "campaign_request",
+        "requested_channels",
+        "research_report",
+        "strategy_brief",
+        "generated_content",
+        "quality_review",
+        "review_history",
+        "warnings",
+    ):
+        assert key in annotations
+
+
 def test_full_sequential_handoff_and_channel_filtering():
-    """Verify research -> strategist -> generator -> review order and state handoff."""
-    llm = ScriptedMarketingLlm(
+    """Verify research -> strategist -> generator -> review order and shared LangGraph state handoff."""
+    llm = ScriptedMarketingChatModel(
         invoke_save_brief_tool=True,
         responses={
             "research": [_sample_research()],
@@ -213,11 +253,11 @@ def test_full_sequential_handoff_and_channel_filtering():
     )
 
     assert result.status == "completed"
-    # Strategist called twice due to SaveBriefTool round-trip.
+    # Strategist called twice due to save_content_brief_to_state tool round-trip.
     assert llm.call_order == ["research", "strategist", "strategist", "generator", "review"]
     # Research URL reached strategist prompt, and brief reached generator prompt.
-    assert "https://example.org/bakery-trends" in llm.seen_instructions["strategist"][0]
-    assert "Warm Whole-Grain Morning" in llm.seen_instructions["generator"][0]
+    assert "https://example.org/bakery-trends" in llm.seen_prompts["strategist"][0]
+    assert "Warm Whole-Grain Morning" in llm.seen_prompts["generator"][0]
     # Unrequested 'x' channel was filtered out.
     assert [d.channel for d in result.generated_content.drafts] == ["linkedin"]
     assert any("unrequested channel" in w.lower() for w in result.warnings)
@@ -228,15 +268,20 @@ def test_full_sequential_handoff_and_channel_filtering():
     assert "DRAFTS - HUMAN APPROVAL REQUIRED" in formatted
     assert "https://example.org/bakery-trends" in formatted
 
+    markdown = format_campaign_markdown(result)
+    assert "# Omni-Channel Marketing Campaign Report:" in markdown
+    assert "https://example.org/bakery-trends" in markdown
+
 
 def test_search_tool_exception_is_handled_gracefully():
-    """Verify tool error callback catches search tool exceptions without crashing."""
+    """Verify ToolErrorMiddleware catches search tool exceptions without crashing."""
 
+    @tool("mock_search")
     def mock_search(query: str) -> str:
         """Mock search tool that raises a simulated network error."""
         raise RuntimeError(f"Simulated search outage for {query}")
 
-    llm = ScriptedMarketingLlm(
+    llm = ScriptedMarketingChatModel(
         invoke_search_tool=True,
         responses={
             "research": [
@@ -245,7 +290,7 @@ def test_search_tool_exception_is_handled_gracefully():
                     "topic": "Eco coffee cup",
                     "summary": "Search tool failed; no market evidence retrieved.",
                     "findings": [],
-                    "limitations": ["Google Search tool raised an exception."],
+                    "limitations": ["Tavily Search tool raised an exception."],
                     "accessed_at": "2026-12-03T17:00:00Z",
                 }
             ],
@@ -257,19 +302,19 @@ def test_search_tool_exception_is_handled_gracefully():
     result = run_campaign_sync(
         "Promote eco coffee cup on LinkedIn",
         model=llm,
-        search_tool=FunctionTool(mock_search),
+        search_tool=mock_search,
         include_reviewer=False,
     )
 
     assert result.status == "partial"
-    assert any("Tool 'mock_search' failed" in w for w in result.warnings)
+    assert any("mock_search" in w for w in result.warnings)
     assert result.research_report is not None
     assert result.research_report.status == "error"
 
 
 def test_strategist_malformed_json_prevents_ungrounded_generation():
     """Verify malformed strategist output stops brief saving and warns on generation."""
-    llm = ScriptedMarketingLlm(
+    llm = ScriptedMarketingChatModel(
         responses={
             "research": [_sample_research()],
             "strategist": ["Not valid JSON at all!"],
@@ -292,8 +337,8 @@ def test_strategist_malformed_json_prevents_ungrounded_generation():
 
 
 def test_review_requests_revision_and_succeeds():
-    """Verify bounded review loop sends feedback back to generator and passes on retry."""
-    llm = ScriptedMarketingLlm(
+    """Verify LangGraph bounded revision loop sends feedback back to generator and passes on retry."""
+    llm = ScriptedMarketingChatModel(
         responses={
             "research": [_sample_research()],
             "strategist": [_sample_brief(channels=["linkedin"])],
@@ -345,11 +390,11 @@ def test_review_requests_revision_and_succeeds():
     assert [r.status for r in result.review_history] == ["revise", "pass"]
     assert result.quality_review.status == "pass"
     assert "Revised Whole-Grain Loaf Post" in result.generated_content.drafts[0].title_or_subject
-    assert "Specify Saturday morning opening time" in llm.seen_instructions["generator"][1]
+    assert "Specify Saturday morning opening time" in llm.seen_prompts["generator"][1]
 
 
 def test_review_revision_limit_escalates_to_human_review():
-    """Verify endless revision loops are prevented by max_revisions cap."""
+    """Verify endless revision loops are prevented by max_revisions cap in LangGraph routing."""
     always_revise = {
         "status": "revise",
         "issues": ["Still needs verification"],
@@ -357,7 +402,7 @@ def test_review_revision_limit_escalates_to_human_review():
         "factual_claims_to_verify": ["Verify grain origin"],
         "policy_or_compliance_flags": [],
     }
-    llm = ScriptedMarketingLlm(
+    llm = ScriptedMarketingChatModel(
         responses={
             "research": [_sample_research()],
             "strategist": [_sample_brief(channels=["linkedin"])],
@@ -389,7 +434,7 @@ def test_empty_research_and_no_urls_emit_warnings_end_to_end():
         "limitations": ["Zero search hits"],
         "accessed_at": "2026-12-03T17:00:00Z",
     }
-    llm = ScriptedMarketingLlm(
+    llm = ScriptedMarketingChatModel(
         responses={
             "research": [empty_research],
             "strategist": [_sample_brief(channels=["linkedin"])],
@@ -411,33 +456,49 @@ def test_empty_research_and_no_urls_emit_warnings_end_to_end():
 
 def test_model_exception_is_caught_and_redacts_secrets(monkeypatch):
     """Verify model errors do not crash the pipeline and never expose API keys."""
-    fake_key = "AIzaSyFakeKeyThatMustNotLeak123456"
-    monkeypatch.setenv("GOOGLE_API_KEY", fake_key)
+    fake_google_key = "AIzaSyFakeKeyThatMustNotLeak123456"
+    fake_tavily_key = "tvly-FakeTavilyKeyThatMustNotLeak987654"
+    monkeypatch.setenv("GOOGLE_API_KEY", fake_google_key)
+    monkeypatch.setenv("TAVILY_API_KEY", fake_tavily_key)
 
-    class FailingLlm(BaseLlm):
-        model: str = "gemini-2.5-flash"
+    class FailingChatModel(BaseChatModel):
+        model: str = "gemini-3.5-flash-lite"
 
-        async def generate_content_async(
-            self, llm_request: LlmRequest, stream: bool = False
-        ) -> AsyncGenerator[LlmResponse, None]:
-            del llm_request, stream
-            raise RuntimeError(f"Upstream failure for key {fake_key}")
-            yield  # pragma: no cover
+        @property
+        def _llm_type(self) -> str:
+            return "failing-chat-model"
+
+        def bind_tools(self, tools, *, tool_choice=None, **kwargs):
+            del tools, tool_choice, kwargs
+            return self
+
+        def _generate(
+            self,
+            messages: list[BaseMessage],
+            stop: list[str] | None = None,
+            run_manager: Any = None,
+            **kwargs: Any,
+        ) -> ChatResult:
+            del messages, stop, run_manager, kwargs
+            raise RuntimeError(
+                f"Upstream failure for google={fake_google_key} tavily={fake_tavily_key}"
+            )
 
     result = run_campaign_sync(
         "Promote eco coffee cup on LinkedIn",
-        model=FailingLlm(),
+        model=FailingChatModel(),
         include_reviewer=False,
     )
 
     assert result.status == "error"
     assert result.error is not None
-    assert fake_key not in result.error
+    assert fake_google_key not in result.error
+    assert fake_tavily_key not in result.error
     assert "[REDACTED]" in result.error
 
 
 @pytest.mark.integration
-def test_live_google_adk_campaign_smoke():
+def test_live_langchain_campaign_smoke():
     """Optional live integration test (excluded from default CI; requires GOOGLE_API_KEY)."""
     result = run_campaign_sync(
         "Promote our seasonal whole-grain bakery loaf on LinkedIn",

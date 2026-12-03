@@ -1,29 +1,21 @@
-# Project Audit and Verification Report
+# Project Audit and Migration Report
 
-## Repository audited
-`YAGNESHWAR95/Omni-Channel-Marketing-Strategist-Agent` (Python 3.12.0, `google-adk 2.15.1`, `pydantic 2.14.4`, `pytest 9.2.0`, `flake8 7.5.0`)
+## Repository audited & migrated
+`YAGNESHWAR95/Omni-Channel-Marketing-Strategist-Agent` (Python 3.12.0, `langchain 1.5.2`, `langgraph 1.2.25`, `langchain-google-genai 4.5.4`, `langchain-tavily 0.2.18`, `pydantic 2.14.4`, `pytest 9.2.0`, `flake8 7.5.0`)
 
-## Baseline audit findings (before fixes)
-1. **Invalid ADK invocation in `main.py`:** `main.py` called `orchestrator.invoke(user_goal)`, which does not exist on ADK `SequentialAgent` (ADK requires `Runner` + session service).
-2. **Import-time crash on missing credentials:** `src/config.py` raised `ValueError` at module import time when `GOOGLE_API_KEY` was unset, breaking `pytest` collection in clean/CI environments.
-3. **Deprecated model default:** `src/config.py` defaulted `MODEL_NAME` to `'gemini-1.5-flash'`, which is deprecated in `google-adk 2.15.1`.
-4. **Missing explicit state handoff:** Agents lacked `output_key` and `InstructionProvider` state injection, so `research_report` and `strategy_brief` were not explicitly wired through ADK session state.
-5. **No schema validation or channel filtering:** Agent outputs were unvalidated free text, `SaveBriefTool` did not write to `ToolContext.state`, and unrequested channels were not filtered.
-6. **Missing review agent and error/security guards:** No `Quality_Review_Agent`, no bounded revision loop, no `.gitignore`, no `.env.example`, and no secret redaction filter.
-
-## Fixes implemented
-- **`src/config.py`:** Deferred credential validation (`validate_credentials()`), updated default model to `gemini-2.5-flash` (overridable via `GEMINI_MODEL`), added `SecretRedactingFilter` and `redact_secrets()`.
-- **`src/schemas.py` & `src/validation.py`:** Added Pydantic v2 contracts (`CampaignRequest`, `ResearchReport`, `StrategyBrief`, `GeneratedContent`, `ReviewResult`, `CampaignResult`), request parsing/channel normalization, markdown-fence stripping, URL validation, and strict requested-channel filtering.
-- **`src/tools.py`:** Updated `save_content_brief_to_state` to validate briefs with `parse_strategy_brief` and persist `strategy_brief` into `ToolContext.state`.
-- **`src/agents.py`:** Added dynamic `InstructionProvider`s reading ADK session state, `output_key`s, `after_agent_callback` boundary parsers, `on_tool_error_callback`, and `Quality_Review_Agent`.
-- **`src/workflow.py` & `main.py`:** Implemented `run_campaign` / `run_campaign_sync` using ADK `Runner` + `InMemorySessionService`, timeout handling, bounded revision loop (`MAX_REVIEW_REVISIONS = 2`), readable formatting (`format_campaign_result`), and CLI options (`--goal`, `--audience`, `--channels`, `--tone`, `--no-review`, `--json`).
-- **CI & Hygiene:** Added `.gitignore`, `.env.example`, `integration` pytest marker in `pytest.ini`, and updated `.github/workflows/python-app.yml` to run `flake8` and deterministic `pytest -q -m "not integration"` on Python 3.12 without requiring live API secrets.
+## Migration summary (Google ADK -> LangChain + LangGraph)
+1. **Independent LangChain Agents (`src/agents.py`):** Replaced Google ADK `Agent` and `BaseLlm` with independent LangChain agents created via `langchain.agents.create_agent`, backed by `ChatGoogleGenerativeAI` (`langchain-google-genai`) and `ToolErrorMiddleware`.
+2. **Tavily Web Search (`src/tools.py`):** Replaced ADK `google_search` and `FunctionTool` with a resilient `@tool("tavily_search")` wrapping `TavilySearch` (`langchain-tavily`) and `@tool("save_content_brief_to_state")` for validated `StrategyBrief` persistence.
+3. **Explicit Shared State & LangGraph Orchestration (`src/schemas.py`, `src/workflow.py`):** Defined `CampaignGraphState` (`TypedDict`) and migrated orchestration from ADK `SequentialAgent`/`Runner` to a compiled LangGraph `StateGraph` (`market_research -> content_strategist -> content_generator -> quality_reviewer`) with native conditional routing for bounded review revisions (`MAX_REVIEW_REVISIONS = 2`).
+4. **Configuration & Secret Redaction (`src/config.py`):** Preserved deferred credential validation (`validate_credentials()`), added `get_tavily_api_key()`, and updated `redact_secrets()` and `SecretRedactingFilter` to redact `GOOGLE_API_KEY` (`AIza...`, `AQ....`) and `TAVILY_API_KEY` (`tvly-...`) patterns.
+5. **Streamlit & FastAPI Web UIs (`app.py`, `src/web.py`, `main.py`, `api/index.py`):** Added a full Streamlit deployment dashboard (`app.py`, `.streamlit/config.toml`) connected to LangGraph stage streaming, `st.secrets` credential lookup, strict selected-platform filtering, and Markdown report download (`format_campaign_markdown`); preserved CLI, FastAPI (`DemoShowcaseChatModel`), and Vercel serverless entrypoints.
+6. **Dependency Cleanup (`requirements.txt`, `environment.yml`):** Removed obsolete `google-adk` dependency and added `langchain`, `langchain-core`, `langgraph`, `langchain-google-genai`, `langchain-tavily`, `tavily-python`, `streamlit`, and `uvicorn`.
 
 ## Verified test & lint commands
-- `pytest -q -m "not integration"` — deterministic unit and ADK orchestration tests pass without live credentials or network access.
-- `flake8 src tests main.py --max-line-length=105 --ignore=E501,W503` — passes with zero errors.
+- `pytest -q -m "not integration"` — 35 deterministic unit, tool, Streamlit `AppTest`, FastAPI, and LangGraph orchestration tests pass without live credentials or network access.
+- `flake8 src api tests main.py app.py --max-line-length=105 --ignore=E501,W503` — passes with zero errors.
+- `streamlit run app.py` — verified locally with live HTTP startup.
 
 ## Remaining limitations / manual steps
-- Live end-to-end execution with Google Search and Gemini requires setting a real `GOOGLE_API_KEY` in a local `.env` file (excluded from Git).
-- `SequentialAgent` emits a deprecation warning in `google-adk 2.15.1` (retained intentionally for compatibility with the project's documented architecture and `sub_agents` interface).
+- Live end-to-end execution requires setting a real `GOOGLE_API_KEY` (and `TAVILY_API_KEY` for live web search) in a local `.env` file (excluded from Git).
 - Generated content is strictly a draft; human approval is required prior to any external publication.

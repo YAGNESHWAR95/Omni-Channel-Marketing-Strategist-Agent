@@ -5,15 +5,15 @@ from __future__ import annotations
 import argparse
 import sys
 
-from src.config import ConfigurationError, redact_secrets, validate_credentials
-from src.schemas import CampaignValidationError, normalize_channels
-from src.workflow import format_campaign_result, run_campaign_sync
+from src.config.settings import ConfigurationError, redact_secrets, validate_credentials
+from src.graph.workflow import format_campaign_result, run_campaign_sync
+from src.schemas.campaign import CampaignValidationError, normalize_channels
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
     """Create the CLI argument parser."""
     parser = argparse.ArgumentParser(
-        description="Omni-Channel Marketing Strategist Multi-Agent System (Google ADK)"
+        description="Omni-Channel Marketing Strategist Multi-Agent System (LangChain + LangGraph)"
     )
     parser.add_argument(
         "--goal",

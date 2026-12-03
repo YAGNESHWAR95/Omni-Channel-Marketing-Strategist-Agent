@@ -24,7 +24,7 @@ Validate required fields and ask for clarification or use clearly marked assumpt
 
 ### FR-02 Market research
 The research agent should:
-- Search for relevant market context and current information using the configured ADK search tool.
+- Search for relevant market context and current information using the configured Tavily Search tool.
 - Return a concise summary of audience needs, relevant trends, competitor observations, and opportunities.
 - Attach source URLs and access dates for externally sourced claims.
 - Distinguish verified facts, source claims, and hypotheses.

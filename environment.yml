@@ -5,7 +5,15 @@ dependencies:
   - python=3.12
   - pip
   - pip:
-    - google-adk
+    - langchain
+    - langchain-core
+    - langgraph
+    - langchain-google-genai
+    - langchain-tavily
+    - tavily-python
+    - fastapi
+    - uvicorn
+    - streamlit
     - pydantic
     - python-dotenv
     - pytest

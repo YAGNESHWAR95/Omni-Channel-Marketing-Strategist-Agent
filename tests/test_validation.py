@@ -7,13 +7,13 @@ import logging
 import pytest
 
 from main import main as cli_main
-from src.config import (
+from src.config.settings import (
     ConfigurationError,
     configure_logging,
     redact_secrets,
     validate_credentials,
 )
-from src.schemas import CampaignValidationError, parse_campaign_request
+from src.schemas.campaign import CampaignValidationError, parse_campaign_request
 from src.validation import (
     OutputParseError,
     parse_generated_content,
@@ -120,6 +120,16 @@ def test_strategist_malformed_json_raises_output_parse_error():
         parse_strategy_brief('{"campaign_name": "Broken", ')
 
 
+def test_extract_json_object_allows_unescaped_newlines_in_strings():
+    raw_with_newline = (
+        '{"status": "insufficient_evidence", "topic": "Bread", '
+        '"summary": "Line one\nLine two", "findings": [], "limitations": ["No key"]}'
+    )
+    report, _ = parse_research_report(raw_with_newline)
+    assert report.status == "insufficient_evidence"
+    assert "Line one" in report.summary
+
+
 def test_generated_content_filters_unrequested_channels():
     raw = {
         "campaign_name": "Bakery Launch",
@@ -160,15 +170,19 @@ def test_review_result_validation_flags_compliance():
 
 def test_secrets_are_redacted_from_logs_and_errors(monkeypatch, caplog):
     fake_secret = "AIzaSyTestSecretKey1234567890ABCD"
+    fake_tavily = "tvly-TestTavilySecretKey1234567890"
     monkeypatch.setenv("GOOGLE_API_KEY", fake_secret)
+    monkeypatch.setenv("TAVILY_API_KEY", fake_tavily)
 
-    redacted = redact_secrets(f"Request failed using key={fake_secret}")
+    redacted = redact_secrets(f"Request failed using key={fake_secret} and tavily={fake_tavily}")
     assert fake_secret not in redacted
+    assert fake_tavily not in redacted
     assert "[REDACTED]" in redacted
 
     logger = configure_logging(logging.INFO)
     with caplog.at_level(logging.INFO, logger="omni_channel_agent"):
-        logger.info("Using credential %s in test", fake_secret)
+        logger.info("Using credentials %s and %s in test", fake_secret, fake_tavily)
 
     assert fake_secret not in caplog.text
+    assert fake_tavily not in caplog.text
     assert "[REDACTED]" in caplog.text

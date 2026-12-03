@@ -88,4 +88,4 @@ These are logical JSON contracts. Implement with Pydantic/dataclasses or the val
 - Empty arrays are valid when there are no items.
 - URLs must be syntactically valid and correspond to actual retrieved sources.
 - Do not place API keys or private user data in outputs.
-- If the ADK returns text rather than typed objects, validate and parse it at a defined boundary; handle parse errors safely.
+- If an agent returns text rather than typed objects, validate and parse it at a defined boundary (`src/validation.py`); handle parse errors safely.

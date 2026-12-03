@@ -2,35 +2,35 @@
 
 from __future__ import annotations
 
-import json
-from collections.abc import AsyncGenerator
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, Response
-from google.adk.models.base_llm import BaseLlm
-from google.adk.models.llm_request import LlmRequest
-from google.adk.models.llm_response import LlmResponse
-from google.genai import types
 from pydantic import BaseModel, Field
 
-from src.config import (
+from src.agents import DemoShowcaseChatModel
+from src.config.settings import (
     DEFAULT_MODEL_NAME,
     ConfigurationError,
     configure_logging,
     get_api_key,
+    get_tavily_api_key,
     redact_secrets,
     validate_credentials,
 )
-from src.schemas import SUPPORTED_CHANNELS, CampaignValidationError, normalize_channels
-from src.workflow import run_campaign
+from src.graph.workflow import run_campaign
+from src.schemas.campaign import (
+    SUPPORTED_CHANNELS,
+    CampaignValidationError,
+    normalize_channels,
+)
 
 logger = configure_logging()
 
 app = FastAPI(
     title="Omni-Channel Marketing Strategist Agent",
-    description="Google ADK multi-agent system for market research, campaign strategy, and channel-specific drafts.",
-    version="1.0.0",
+    description="LangChain & LangGraph multi-agent system with Gemini and Tavily Search for market research, campaign strategy, and channel-specific drafts.",
+    version="2.0.0",
 )
 
 
@@ -45,122 +45,7 @@ class CampaignApiRequest(BaseModel):
     include_reviewer: bool = True
 
 
-class _DemoShowcaseLlm(BaseLlm):
-    """Offline showcase LLM for demonstrating the full pipeline without live API keys."""
-
-    model: str = DEFAULT_MODEL_NAME
-    goal: str = "Seasonal whole-grain loaf"
-    channels: list[str] = Field(default_factory=lambda: ["linkedin", "email"])
-
-    @staticmethod
-    def _instruction_text(llm_request: LlmRequest) -> str:
-        if not llm_request.config or not llm_request.config.system_instruction:
-            return ""
-        si = llm_request.config.system_instruction
-        if isinstance(si, str):
-            return si
-        if isinstance(si, types.Content) and si.parts:
-            return "\n".join(p.text or "" for p in si.parts)
-        return str(si)
-
-    async def generate_content_async(
-        self, llm_request: LlmRequest, stream: bool = False
-    ) -> AsyncGenerator[LlmResponse, None]:
-        del stream
-        inst = self._instruction_text(llm_request)
-        if "Market Research Agent" in inst:
-            payload: dict[str, Any] = {
-                "status": "success",
-                "topic": self.goal,
-                "summary": (
-                    f"[DEMO PREVIEW] Simulated research context for '{self.goal}'. "
-                    "Buyers respond strongly to transparent product benefits and clear next steps."
-                ),
-                "findings": [
-                    {
-                        "finding": "Audiences engage more with practical, story-driven product updates than generic promotions.",
-                        "type": "audience_need",
-                        "confidence": "medium",
-                        "evidence": "Fictional demonstration finding (configure GOOGLE_API_KEY for live Google Search).",
-                        "source_urls": ["https://example.org/demo-market-insights"],
-                    },
-                    {
-                        "finding": "Consistent messaging across professional and direct channels reinforces campaign recall.",
-                        "type": "opportunity",
-                        "confidence": "medium",
-                        "evidence": "Fictional demonstration finding for omni-channel alignment.",
-                        "source_urls": ["https://example.org/demo-channel-strategy"],
-                    },
-                ],
-                "limitations": [
-                    "Demo preview uses fictional sample data; run Live Campaign with GOOGLE_API_KEY for real search citations."
-                ],
-            }
-        elif "Content Strategist Agent" in inst:
-            payload = {
-                "campaign_name": f"Demo Campaign: {self.goal[:48]}",
-                "objective": f"Build awareness and drive action for {self.goal}.",
-                "target_audience": "Prospective customers seeking practical value",
-                "positioning": "Clear, authentic, audience-first value proposition.",
-                "key_message": f"Discover how {self.goal} solves everyday needs with real quality.",
-                "supporting_points": [
-                    "Clear benefit tailored to target audience priorities",
-                    "Consistent call-to-action across requested channels",
-                ],
-                "keywords": ["launch", "omni-channel", "customer value"],
-                "channels": self.channels,
-                "tone": "friendly, clear, and trustworthy",
-                "call_to_action": "Explore the offer and connect with our team today.",
-                "success_metrics": ["Engagement rate", "Click-through rate", "Qualified inquiries"],
-                "content_plan": [
-                    {
-                        "day_or_date": "Day 1",
-                        "channel": ch,
-                        "topic": f"Launch spotlight on {ch}",
-                        "purpose": "Awareness & initial conversion",
-                    }
-                    for ch in self.channels
-                ],
-                "assumptions": ["Demo preview assumes fictional baseline market conditions."],
-                "claims_to_verify": ["Verify product specifications, pricing, and availability before publishing."],
-            }
-        elif "Content Generator Agent" in inst:
-            payload = {
-                "campaign_name": f"Demo Campaign: {self.goal[:48]}",
-                "drafts": [
-                    {
-                        "channel": ch,
-                        "title_or_subject": f"[{ch.upper()} DEMO] Spotlight on {self.goal[:40]}",
-                        "body": (
-                            f"Sample {ch} draft for: {self.goal}.\n\n"
-                            "Highlight the core customer benefit, share one concrete proof point, "
-                            "and invite readers to take the next step."
-                        ),
-                        "call_to_action": "Learn more or visit us this week.",
-                        "hashtags": ["#MarketingStrategy", "#Launch"] if ch in {"linkedin", "x"} else [],
-                        "notes": ["Demo draft — human approval required before publishing."],
-                    }
-                    for ch in self.channels
-                ],
-                "status": "draft",
-            }
-        else:
-            payload = {
-                "status": "pass",
-                "issues": [],
-                "revision_instructions": [],
-                "factual_claims_to_verify": [
-                    "Confirm all product claims and dates against verified business records."
-                ],
-                "policy_or_compliance_flags": [],
-            }
-
-        yield LlmResponse(
-            content=types.Content(
-                role="model",
-                parts=[types.Part.from_text(text=json.dumps(payload))],
-            )
-        )
+_DemoShowcaseChatModel = DemoShowcaseChatModel
 
 
 def _to_workflow_payload(body: CampaignApiRequest) -> dict[str, Any]:
@@ -183,15 +68,17 @@ async def health() -> dict[str, Any]:
     """Return service health and configuration status without exposing secrets."""
     return {
         "status": "ok",
+        "framework": "LangChain + LangGraph",
         "model": DEFAULT_MODEL_NAME,
         "api_key_configured": get_api_key() is not None,
+        "tavily_configured": get_tavily_api_key() is not None,
         "supported_channels": list(SUPPORTED_CHANNELS),
     }
 
 
 @app.post("/api/campaign")
 async def create_campaign(body: CampaignApiRequest) -> dict[str, Any]:
-    """Run the live Google ADK multi-agent marketing pipeline."""
+    """Run the live LangChain/LangGraph multi-agent marketing pipeline."""
     try:
         validate_credentials()
     except ConfigurationError as exc:
@@ -218,7 +105,7 @@ async def run_demo_campaign(body: CampaignApiRequest) -> dict[str, Any]:
     """Run an offline demonstration workflow with clearly labeled fictional data."""
     try:
         payload = _to_workflow_payload(body)
-        demo_llm = _DemoShowcaseLlm(
+        demo_llm = _DemoShowcaseChatModel(
             goal=payload["product_or_service"],
             channels=list(payload["channels"]),
         )
@@ -230,7 +117,7 @@ async def run_demo_campaign(body: CampaignApiRequest) -> dict[str, Any]:
         )
         data = result.model_dump()
         data["warnings"] = [
-            "DEMO MODE: Simulated output using fictional sample data. Configure GOOGLE_API_KEY for live Google Search and Gemini results.",
+            "DEMO MODE: Simulated output using fictional sample data. Configure GOOGLE_API_KEY and TAVILY_API_KEY for live Gemini and Tavily Search results.",
             *data.get("warnings", []),
         ]
         return data
@@ -359,7 +246,7 @@ _HTML_PAGE = """<!DOCTYPE html>
     <header>
       <div>
         <h1>Omni-Channel Marketing Strategist Agent</h1>
-        <p class="subtitle">Google ADK Sequential Pipeline: Market Research &rarr; Strategy Brief &rarr; Channel Drafts &rarr; Quality Review</p>
+        <p class="subtitle">LangGraph Multi-Agent Pipeline (Gemini + Tavily): Market Research &rarr; Strategy Brief &rarr; Channel Drafts &rarr; Quality Review</p>
       </div>
       <div class="pill" id="health-pill">
         <span class="dot" id="health-dot"></span>
@@ -393,7 +280,7 @@ _HTML_PAGE = """<!DOCTYPE html>
           </label>
 
           <div class="btns">
-            <button type="submit" class="btn-primary" id="btn-live">Run Live Campaign (Google ADK)</button>
+            <button type="submit" class="btn-primary" id="btn-live">Run Live Campaign (LangGraph + Gemini)</button>
             <button type="button" class="btn-secondary" id="btn-demo">Run Offline Demo Preview</button>
           </div>
           <p class="muted" style="margin-top: 10px;">

@@ -29,7 +29,7 @@ Explain input, research, strategy, generation, review, and final output.
 Describe agent roles, prompt design, state transfer, schema validation, error handling, and testing.
 
 ## 7. Implementation
-Document actual Python modules, Google ADK version, model/search configuration, dependencies, and execution process.
+Document actual Python modules, LangChain/LangGraph versions, Gemini and Tavily Search configuration, dependencies, and execution process.
 
 ## 8. Testing and Results
 Include real test cases, actual outputs, limitations, and evidence. Distinguish mocked tests from live integration tests.

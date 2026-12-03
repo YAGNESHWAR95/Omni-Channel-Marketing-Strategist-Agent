@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 
 from pydantic import ValidationError
 
-from src.schemas import (
+from src.schemas.campaign import (
     GeneratedContent,
     ResearchReport,
     ReviewResult,
@@ -44,7 +44,7 @@ def extract_json_object(raw: Any) -> dict[str, Any]:
 
     cleaned = strip_markdown_fences(raw)
     try:
-        parsed = json.loads(cleaned)
+        parsed = json.loads(cleaned, strict=False)
         if isinstance(parsed, dict):
             return parsed
     except json.JSONDecodeError:
@@ -54,7 +54,7 @@ def extract_json_object(raw: Any) -> dict[str, Any]:
     match = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
     if match:
         try:
-            parsed = json.loads(match.group(0))
+            parsed = json.loads(match.group(0), strict=False)
             if isinstance(parsed, dict):
                 return parsed
         except json.JSONDecodeError as exc:

@@ -3,7 +3,7 @@
 ## Prerequisites
 - Supported Python version as declared by the project and its dependency constraints.
 - Git.
-- Google API credential required by the configured Google model/search services.
+- Google Gemini API credential (`GOOGLE_API_KEY`) and optional Tavily Search credential (`TAVILY_API_KEY`).
 - Internet access for dependency installation and live research.
 
 ## 1. Clone
@@ -39,11 +39,12 @@ If the repository documents Conda as its supported route, use `environment.yml` 
 Follow `ENVIRONMENT.md`. Copy `.env.example` to `.env` if the application uses dotenv. Never commit `.env`.
 
 ## 5. Run
-Inspect `main.py` and README for the actual invocation. The expected starting command is:
+Inspect `app.py`, `main.py`, and `README.md` for Streamlit, CLI, and FastAPI commands:
 ```bash
+streamlit run app.py
 python main.py
+uvicorn src.web:app --reload
 ```
-If the project exposes an ADK CLI or web interface, document the exact command discovered in source code rather than guessing.
 
 ## 6. Test
 ```bash

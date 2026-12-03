@@ -18,7 +18,7 @@
 - State keys/output contracts are populated as expected.
 
 ### Integration tests
-- Use real Google services only when credentials are available.
+- Use real Gemini and Tavily services only when credentials are available.
 - Mark them separately (for example, `integration`).
 - Do not make normal CI depend on quota, internet, or a live model.
 
@@ -38,8 +38,8 @@
 
 ## Commands
 ```bash
-pytest -q
-pytest -q tests/test_agent.py
+pytest -q -m "not integration"
+pytest -q tests/test_agents.py tests/test_workflow.py tests/test_streamlit_app.py
 ```
 Use the test paths that actually exist. Add coverage reporting only if the dependency is configured.
 
