@@ -1,63 +1,246 @@
-<h2><b>Problem Statement</b></h2>                                                                                                                                                
-Small businesses and independent creators struggle to maintain a consistent, high-quality, and research-backed social media presence due to the time commitment required for competitive analysis, content generation, and platform-specific adaptation. They often resort to generic content that fails to engage their target audience, leading to poor return on investment.
+# Omni-Channel Marketing Strategist Agent
 
-<h2><b>Solution Statement</b></h2>
-The Omni-Channel Marketing Strategist Agent
-AI agent will solve this by acting as a virtual marketing team of specialists that can:
-Research: Find trending topics and competitor strategies.
-Strategize: Create a calendar and topic brief.
-Generate: Produce tailored content drafts for multiple platforms (e.g., a tweet, a blog snippet, a LinkedIn post) from a single prompt.The Omni-Channel Marketing Strategist Agent.
+An AI-powered multi-agent marketing assistant built with the **Google Agent Development Kit (ADK)** that transforms a campaign goal into source-backed market research, a structured strategy brief, channel-specific content drafts, and a bounded quality review.
 
-<h2>Marketing Agent Architecture Diagram</h2>
 <p align="center">
-<img src= "https://github.com/YAGNESHWAR95/Omni-Channel-Marketing-Strategist-Agent/blob/main/omini%20marketing%20agent.png?raw=true" alt="Visual representation of the Marketing Strategist Agent" width="700"/>
+  <img src="omini%20marketing%20agent.png" alt="Omni-Channel Marketing Strategist Agent Architecture" width="700"/>
 </p>
 
-This architecture uses the Sequential Agent feature of the Agent Development Kit (ADK) to act as your Orchestrator, ensuring predictable and high-quality output.
+---
 
-<h3>The Orchestrator (Root Agent)</h3>
-The Orchestrator is your main entry point and controls the entire process flow. It is implemented using the SequentialAgent class in ADK.
-Role: Takes the user's high-level goal ("Promote Product X this week"). Instruction: Breaks the goal into research, strategy, and content generation tasks, managing the flow between the specialists.
+## Problem Statement
 
-These agents execute the core business logic. Their inputs are the outputs from the agent preceding them in the sequence.
+Small businesses and independent creators struggle to maintain a consistent, research-backed omni-channel presence because competitive research, campaign planning, and platform-specific copywriting require significant time and specialized skills.
 
-<h3>Market Research Agent</h3>
-Role: Finds current trends, competitor activity, and target audience pain points related to the user's product. Instruction: Use the Google Search tool to gather and summarize 3 key competitive insights.
+## Solution
 
-<h3>Content Strategist Agent</h3>
-Role: Analyzes research and generates a comprehensive content brief, including keywords, target platform, and tone. Instruction: Based on the research, define the optimal angle and 3 main talking points for the content.
+This project implements a deterministic, validated multi-agent pipeline using Google ADK:
 
-<h3>Content Generator Agent</h3>
-Role: Writes the final, platform-specific marketing copy (e.g., Twitter thread, email subject line). Instruction: Draft the content based only on the Brief provided by the Strategist, adapting the tone for the specified platform.
+1. **Market Research Agent (`Market_Research_Agent`)**
+   - Uses ADK's `google_search` tool to gather market context, audience needs, trends, and competitor observations.
+   - Outputs a validated `ResearchReport` with source URLs, confidence levels, and explicit limitations instead of fabricated claims.
+2. **Content Strategist Agent (`Content_Strategist_Agent`)**
+   - Reads the validated `campaign_request` and `research_report` from ADK session state.
+   - Produces a structured `StrategyBrief` (objective, audience, positioning, key message, keywords, requested channels, CTA, success metrics, content plan, assumptions, and claims to verify) and persists it via `SaveBriefTool` (`save_content_brief_to_state`).
+3. **Content Generator Agent (`Content_Generator_Agent`)**
+   - Reads `strategy_brief` (and any `quality_review` feedback during revisions) from session state.
+   - Generates separate `draft` entries **only** for requested channels (`linkedin`, `x`, `blog`, `email`).
+4. **Quality Review Agent (`Quality_Review_Agent`) + Bounded Revision Loop**
+   - Evaluates generated drafts for brief alignment, channel fit, factual support, CTA clarity, and compliance flags.
+   - Supports up to `MAX_REVIEW_REVISIONS` (2) bounded revision passes; if issues remain after the limit, escalates status to `human_review` with preserved review history.
 
-For a Capstone, adding an Iterative Refinement step makes the agent robust and professional. This requires a Loop Agent or conditional logic implemented via an external agent.
+---
 
-You can add a Review Agent to make the project even stronger:
-Review Agent: Critiques the generated content for tone, brevity, and call-to-action effectiveness.
-Feedback Loop: If the review fails, the Review Agent provides feedback to the Orchestrator, which sends the task back to the Content Generator Agent for revision. This demonstrates Memory and iterative refinement.
+## Architecture & State Flow
 
-<h2>Conclusion Structure</h2>
-A strong conclusion for an AI agent project should follow the standard academic structure but emphasize the agent's capability.
-estate Thesis/Goal (Reflectively)
-Revisit the problem and the goal, but rephrase it to reflect the success of your solution.
-This project successfully demonstrated the power of a multi-agent system to solve the complex bottleneck of omni-channel content ideation and drafting.
+```text
+User Campaign Request (CLI / dict / string)
+        │
+        ▼
+parse_campaign_request() + validate_credentials()
+        │
+        ▼
+ADK Runner + InMemorySessionService
+  └── SequentialAgent ("OmniChannel_Strategist_Orchestrator")
+        ├── 1. Market_Research_Agent    ──► state["research_report"]
+        ├── 2. Content_Strategist_Agent ──► SaveBriefTool / state["strategy_brief"]
+        └── 3. Content_Generator_Agent  ──► state["generated_content"]
+        │
+        ▼
+Quality_Review_Agent (bounded loop ≤ 2 revisions) ──► state["quality_review"]
+        │
+        ▼
+CampaignResult (structured JSON + readable summary, sources, assumptions, warnings)
+```
 
-<h2>Synthesize Key Findings</h2>
-Do not summarize step-by-step; instead, highlight the most important technical achievements.
-By orchestrating specialized agents—including the use of the Google Search tool for real-time research and a Feedback Loop for quality control—the agent consistently produced structured, platform-ready marketing briefs.
+---
 
-<h2>Future Work / Limitations</h2>
-Acknowledge the next steps or constraints, showing awareness of the broader context.
-While currently focused on Twitter and LinkedIn, future iterations will integrate with marketing APIs for direct publishing and incorporate human-in-the-loop feedback for reinforcement learning.
+## Prerequisites
 
-<h2>Final Strong Statement</h2>
-End with a powerful statement of the agent's contribution to the field or the business.
-The Omni-Channel Marketing Strategist Agent validates the shift from simple automation scripts to robust, autonomous AI systems capable of deep, multi-step business process transformation.
+- **Python:** 3.10 or newer (CI tested on Python 3.12)
+- **Google API Key:** Gemini Developer API key (`GOOGLE_API_KEY`) for live runs
+- **Internet access:** Required for dependency installation and live Google Search/Gemini calls (unit tests run fully offline using mocks)
 
-<h2>Value Statement (The "Why it Matters")</h2>
-The value statement is a concise, business-focused sentence or paragraph that clearly defines the return on investment (ROI) your agent provides. It is less about how it works and more about the outcome.
-Component	Marketing Agent Example
-Target Customer	Small businesses and independent creators
-Problem Solved	Inconsistent, time-consuming, and generic content creation.
-Unique Solution	A multi-agent AI system that handles end-to-end research, strategy, and drafting.
-Measurable Benefit	Reduces content creation time by 80% while ensuring brand-aligned, research-backed content is ready for publication.
+---
+
+## Setup & Installation
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/YAGNESHWAR95/Omni-Channel-Marketing-Strategist-Agent.git
+cd Omni-Channel-Marketing-Strategist-Agent
+```
+
+### 2. Create and activate a virtual environment
+
+Windows PowerShell:
+
+```powershell
+py -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+```
+
+macOS / Linux:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+```
+
+### 3. Install dependencies
+
+```bash
+pip install -r requirements.txt
+```
+
+### 4. Configure environment variables
+
+Copy `.env.example` to `.env` and set your API key (never commit `.env`):
+
+```dotenv
+GOOGLE_API_KEY=replace_with_your_own_key
+# Optional overrides:
+# GEMINI_MODEL=gemini-2.5-flash
+# REQUEST_TIMEOUT_SECONDS=120
+```
+
+---
+
+## Running the Application
+
+### CLI Mode
+
+Interactive mode:
+
+```bash
+python main.py
+```
+
+Non-interactive CLI flags:
+
+```bash
+python main.py \
+  --goal "Launch our seasonal whole-grain sourdough loaf and encourage weekend bakery visits" \
+  --audience "Local neighborhood shoppers" \
+  --channels linkedin,email \
+  --tone "friendly and community-focused"
+```
+
+Additional CLI options:
+
+- `--no-review`: Skip the Quality Review Agent pass.
+- `--json`: Output the full `CampaignResult` JSON contract.
+
+### Web UI Mode (FastAPI / Vercel)
+
+Run locally with Uvicorn:
+
+```bash
+uvicorn src.web:app --reload
+```
+
+Open `http://127.0.0.1:8000` in your browser. The web dashboard supports both **Live Campaign** (using `GOOGLE_API_KEY`) and **Offline Demo Preview** (`POST /api/demo`). Vercel serverless routing is configured via [`api/index.py`](api/index.py) and [`vercel.json`](vercel.json).
+
+---
+
+## Testing & Linting
+
+Normal tests use deterministic mocks (`ScriptedMarketingLlm` and mocked search tools) and require **no** API key or internet access:
+
+```bash
+pytest -q -m "not integration"
+```
+
+Linting:
+
+```bash
+flake8 src api tests main.py --max-line-length=105 --ignore=E501,W503
+```
+
+Optional live integration smoke test (requires a valid `GOOGLE_API_KEY`):
+
+```bash
+pytest -q -m integration
+```
+
+---
+
+## Example Fictional Request & Output Structure
+
+**Request:**
+
+```text
+Promote a neighborhood bakery's new seasonal whole-grain loaf on LinkedIn and Email to encourage weekend store visits.
+```
+
+**Output structure (abbreviated sample):**
+
+```json
+{
+  "status": "completed",
+  "campaign_request": {
+    "product_or_service": "Seasonal whole-grain loaf",
+    "channels": ["linkedin", "email"]
+  },
+  "research_report": {
+    "status": "success",
+    "findings": [
+      {
+        "finding": "Local shoppers prioritize fresh daily baking and transparent grain sourcing.",
+        "type": "audience_need",
+        "confidence": "high",
+        "source_urls": ["https://example.org/bakery-trends"]
+      }
+    ]
+  },
+  "strategy_brief": {
+    "campaign_name": "Warm Whole-Grain Morning",
+    "channels": ["linkedin", "email"],
+    "call_to_action": "Visit the bakery this Saturday morning for a fresh loaf."
+  },
+  "generated_content": {
+    "status": "draft",
+    "drafts": [
+      {
+        "channel": "linkedin",
+        "title_or_subject": "Seasonal Whole-Grain Loaf",
+        "body": "...",
+        "call_to_action": "Stop by Saturday morning."
+      }
+    ]
+  },
+  "quality_review": {
+    "status": "pass",
+    "issues": [],
+    "factual_claims_to_verify": ["Confirm Saturday baking schedule"]
+  }
+}
+```
+
+---
+
+## Documentation Index
+
+- [`PROJECT_AUDIT.md`](PROJECT_AUDIT.md) — Repository audit findings and verification status
+- [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) — Functional and non-functional requirements
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — Multi-agent architecture and ADK state contracts
+- [`docs/AGENT_SPECIFICATIONS.md`](docs/AGENT_SPECIFICATIONS.md) — Role instructions and safety constraints
+- [`docs/OUTPUT_SCHEMA.md`](docs/OUTPUT_SCHEMA.md) — JSON output schemas
+- [`docs/SETUP.md`](docs/SETUP.md) — Local setup guide
+- [`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md) — Environment variables and secret handling
+- [`docs/TESTING.md`](docs/TESTING.md) — Deterministic and integration testing strategy
+- [`docs/SECURITY_AND_PRIVACY.md`](docs/SECURITY_AND_PRIVACY.md) — Security, privacy, and responsible marketing rules
+- [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — Deployment checklist
+- [`docs/DEMO_AND_EVALUATION.md`](docs/DEMO_AND_EVALUATION.md) — Capstone demo and evaluation rubric
+
+---
+
+## Limitations & Future Work
+
+- **Human approval required:** All generated copy is labeled as `draft` and requires human factual/compliance verification before publication.
+- **No automatic publishing:** Social media posting and email sending are intentionally out of scope.
+- **Search & model variability:** Live research quality depends on Google Search availability, quota, and external source freshness.
+- **Future enhancements:** Optional web UI (e.g., Streamlit/FastAPI), persistent campaign database, and authorized publishing integrations.

@@ -1,0 +1,35 @@
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python caches and build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+
+# Test and tool caches
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Generated campaign artifacts
+outputs/
+*.log
+
+# IDE / OS / Deployment
+.vercel/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+.vercel

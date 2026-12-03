@@ -1,21 +1,12 @@
-name: base # or your desired environment name
+name: omni-channel-marketing-agent
 channels:
   - defaults
 dependencies:
-  - python=3.10
+  - python=3.12
   - pip
-  - anaconda
   - pip:
     - google-adk
-    - google-genai
     - pydantic
+    - python-dotenv
     - pytest
-    - asyncio
-    - deprecated
-    - pandas
-    - tabulate
-    - tqdm
-    - scikit-learn
-    - google-genai
-    - pydantic
-    - numpy
+    - flake8

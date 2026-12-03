@@ -1,0 +1,13 @@
+.git
+.github
+.venv
+.pytest_cache
+__pycache__
+.env
+.env.*
+tests
+docs
+ANTIGRAVITY_TASK.md
+PROJECT_AUDIT.md
+omini marketing agent.png
+*.log

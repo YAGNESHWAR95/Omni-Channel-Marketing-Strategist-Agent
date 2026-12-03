@@ -1,5 +1,6 @@
 google-adk
-google-generativeai
+fastapi
+pydantic
 python-dotenv
 pytest
 flake8
