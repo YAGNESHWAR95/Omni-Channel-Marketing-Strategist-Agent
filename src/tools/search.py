@@ -6,14 +6,38 @@ import json
 from typing import Any, Literal
 
 from langchain_core.tools import BaseTool, tool
-from langchain_tavily import TavilySearch
-from langchain_tavily._utilities import TavilySearchAPIWrapper
 from pydantic import SecretStr
 
 from src.config.settings import configure_logging, get_tavily_api_key, redact_secrets
 from src.validation import OutputParseError, parse_strategy_brief
 
 logger = configure_logging()
+
+
+def _execute_tavily_query(
+    *,
+    api_key: str,
+    query: str,
+    max_results: int,
+    topic: Literal["general", "news", "finance"],
+) -> Any:
+    """Run Tavily search via `langchain-tavily` when installed, or `tavily-python` fallback."""
+    try:
+        from langchain_tavily import TavilySearch
+        from langchain_tavily._utilities import TavilySearchAPIWrapper
+
+        wrapper = TavilySearchAPIWrapper(tavily_api_key=SecretStr(api_key))
+        client = TavilySearch(
+            max_results=max_results,
+            topic=topic,
+            api_wrapper=wrapper,
+        )
+        return client.invoke({"query": query})
+    except ImportError:
+        from tavily import TavilyClient
+
+        client = TavilyClient(api_key=api_key)
+        return client.search(query=query, max_results=max_results, topic=topic)
 
 
 @tool("tavily_search")
@@ -41,13 +65,12 @@ def tavily_search(
 
     try:
         bounded_results = max(1, min(int(max_results), 10))
-        wrapper = TavilySearchAPIWrapper(tavily_api_key=SecretStr(api_key))
-        client = TavilySearch(
+        raw_result = _execute_tavily_query(
+            api_key=api_key,
+            query=query,
             max_results=bounded_results,
             topic=topic,
-            api_wrapper=wrapper,
         )
-        raw_result: Any = client.invoke({"query": query})
         if isinstance(raw_result, str):
             return raw_result
         return json.dumps(raw_result, default=str)
